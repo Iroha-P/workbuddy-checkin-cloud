@@ -1,0 +1,16 @@
+node_modules/
+.wrangler/
+.wrangler-build/
+.generated.wrangler.json
+.dev.vars*
+.env*
+
+**/*session*.json
+**/*secret*.json
+*.pem
+*.key
+*.log
+*.zip
+*.har
+*.pfx
+.DS_Store
