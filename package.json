@@ -6,6 +6,8 @@
   "engines": { "node": "22.23.4" },
   "scripts": {
     "test": "node --test",
+    "auth:build": "wrangler deploy --dry-run --config wrangler.oauth.json",
+    "auth:deploy": "wrangler deploy --config wrangler.oauth.json",
     "build:disabled": "node scripts/build-config.mjs disabled && wrangler deploy --dry-run --config .generated.wrangler.json --outdir .wrangler-build",
     "build:enabled": "node scripts/build-config.mjs enabled && wrangler deploy --dry-run --config .generated.wrangler.json --outdir .wrangler-build"
   },

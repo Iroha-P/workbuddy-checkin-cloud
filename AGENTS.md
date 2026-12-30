@@ -1,3 +1,9 @@
+# Start here
+
+For login or one-click setup read OAUTH.md first. Default to offline tests. The isolated OAuth check does not grant daily check-in rights. If the goal is check-in and the required authorized interface is missing, stop before deploying or asking for secrets. Never map an Open API grant to INITIAL_SESSION. Do not publish an OAuth endpoint just to try check-in. Only use the login diagnostic when specifically requested for an approved app. Report authorization, deployment and live check-in as separate states.
+
+The instructions below apply only to a separate, explicitly requested deployment with an authorized compatible session and permission to automate.
+
 # Deployment instructions
 
 Read README.md. Treat this as a single-account Cloudflare Worker. Never inspect browser profiles, extract sessions, request tokens in chat, log secret values, or send personal data to a third party. Only the account holder enters secrets in their own dashboard. Do not deploy for an unsupported account or without permission to automate.
