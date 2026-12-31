@@ -82,13 +82,16 @@ function headers(session, { refresh = false } = {}) {
 }
 
 async function readJSON(response, allowAlready = false) {
+  if (response.status === 401) throw safeError("reauthorization_required");
+  if (response.status === 403) throw safeError("permission_denied");
   let text;
   try { text = await response.text(); } catch { throw safeError("upstream_read_failed"); }
   if (text.length > MAX_BODY) throw safeError("upstream_response_too_large");
   let body;
   try { body = JSON.parse(text); } catch { throw safeError("upstream_invalid_json"); }
   const msg = typeof body?.msg === "string" ? body.msg.toLowerCase() : "";
-  if (allowAlready && body?.code !== 0 && (msg.includes("已签到") || msg.includes("already"))) {
+  if (allowAlready && [200, 400].includes(response.status) &&
+      body?.code === 10001 && msg.trim() === "今天已签到") {
     throw safeError("already_checked_in");
   }
   if (response.status < 200 || response.status >= 300) throw safeError(`upstream_http_${response.status}`);
@@ -213,12 +216,11 @@ export class WorkBuddyCheckin {
     await this.state.storage.put("last_run", { date, status: "in_flight" });
     let checkinStatus = "success";
     try {
-      const checkinResult = await this.billing(session, "/billing/meter/daily-checkin", {}, true);
-      if (checkinResult?.already) checkinStatus = "already_checked_in";
+      await this.billing(session, "/billing/meter/daily-checkin", {}, true);
     } catch (err) {
       if (err.message === "already_checked_in") checkinStatus = "already_checked_in";
       else {
-        if (/^upstream_http_4\d\d$/.test(err.message) || err.message === "upstream_business_error") {
+        if (["reauthorization_required", "permission_denied"].includes(err.message) || /^upstream_http_4\d\d$/.test(err.message) || err.message === "upstream_business_error") {
           await this.state.storage.put("last_run", { date, status: "rejected" });
         }
         throw err;

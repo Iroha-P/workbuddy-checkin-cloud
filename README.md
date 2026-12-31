@@ -1,62 +1,33 @@
 # WorkBuddy Check-in Cloud
 
-**只完成官方登录并不能开启签到。** 目前的 [独立 OAuth 验证器](OAUTH.md) 可以验证已获批第三方应用的官方授权，但 [WorkBuddy Open API](https://open.workbuddy.cn/docs/openapi) 未列出每日签到接口或对应权限。原签到程序使用不同的会话类型。两者相互隔离，不能把 OAuth 令牌直接交给原程序。
+**0.1.1 · 技术预览**　可以在本地模拟签到、续期和授权失败。默认关闭云端定时。仅凭仓库链接无法开通真实签到。
 
-## 给 Agent 的指令
+## 把这段话发给 AI Agent
 
-> 请先阅读 AGENTS.md 和 OAUTH.md，检查是否具备获批应用和适用的接口权限。仅做本地测试。若目标是每日签到但没有相应官方权限，停止并说明缺口，不请求个人令牌、不部署、不触发签到。若我明确选择验证已获批的第三方应用，按 OAUTH.md 引导我在自己的环境完成授权验证。
+> 请检查 https://github.com/Iroha-P/workbuddy-checkin-cloud 。先读 AGENTS.md，复用已有工作目录，审阅脚本后运行离线自检。分别报告测试、授权、部署和真实签到状态。缺少签到权限时停止，不向我索取任何凭据，不创建云资源，不修改已有服务。
 
-## 原签到 Worker 的独立部署条件
-个人部署的非官方 Cloudflare Worker。使用 Cron 和 SQLite Durable Object，电脑关机后也能定时运行。仅供允许自动签到和云端托管会话的中国区个人账号使用。每个账号独立部署，默认不启用定时，不提供公开 HTTP 操作入口。上游行为可能变化，不保证签到成功或获得积分。
+## 自己验证
 
-## 准备与部署
+使用 Node.js 22.23.4，在仓库根目录运行。无需 npm 安装、Cloudflare 账号或 WorkBuddy 登录。
 
-1. 准备 Node.js 22 与 npm。审查源码和依赖后运行以下命令。构建不会部署。
-   
-   ```sh
-   npm ci
-   npm test
-   npm run build:disabled
-   npm run build:enabled
-   ```
+```sh
+node scripts/simulate.mjs
+node scripts/setup-check.mjs
+```
 
-2. 由本人使用受信任终端运行 `npx wrangler login` 授权 Cloudflare。确认目标账号有 Workers 与 SQLite Durable Objects 可用。检查 wrangler.json 的 name，首次使用必须是未占用的名称，避免覆盖已有服务。不要把个人配置推回公共仓库。
+第一条命令运行 Worker 和 OAuth 模拟测试，退出码 0 表示通过。第二条检查默认配置和测试结果。
 
-3. 重新生成关闭定时的配置，再部署。每次部署前都要重新生成配置，两个构建命令会写入同一个临时文件。
+| 自检退出码 | 含义 | 下一步 |
+| --- | --- | --- |
+| 2 | 本地检查通过，签到授权尚未接入 | 到此停止，不部署 |
+| 1 | 默认配置或模拟测试异常 | 检查 Node 版本，查看第一条命令的失败项 |
 
-   ```sh
-   node scripts/build-config.mjs disabled
-   npx wrangler deploy --config .generated.wrangler.json
-   ```
+## 为什么授权后仍不能自动签到
 
-   在控制台检查没有 Cron，没有公开路由。空部署不会自动签到。
+[官方 Open API](https://open.workbuddy.cn/docs/openapi) 暂未列出每日签到权限。[OAuth 验证器](OAUTH.md) 仅供已获批应用验证个人资料读取授权，验证后丢弃授权结果。该授权不能用于签到。不要把令牌、Cookie、回调链接或账户配置发给 Agent、仓库维护者或其他人。
 
-4. 本人在该 Worker 的 Settings → Variables and Secrets 中添加 Secret 类型的 INITIAL_SESSION。只能使用本人通过获准方式取得且允许用于该用途的会话。此仓库不提供登录工具或有效凭据。没有合规授权来源时到此为止。不要把会话粘贴到聊天、Issue、命令行参数或仓库文件。
+## 独立部署
 
-   Secret 的值为单行 JSON 对象字符串。字段说明如下，仅列类型，不含可用值。
+[部署、排错与停用](DEPLOY.md) 仅供已确认平台许可、托管许可和兼容授权来源的用户参考。每个账号使用独立的 Worker 和存储。不要连接现有生产服务，不要开启自动部署。模拟测试未验证真实登录、持久存储或签到奖励。
 
-   | 字段 | 含义 |
-   | --- | --- |
-   | accessToken、refreshToken、uid | 必填非空字符串，本人当前会话和用户标识 |
-   | expiresAt | 访问会话过期时间，Unix 毫秒整数 |
-   | realm | 仅支持 cn |
-   | revision | 初次默认 1，重新授权必须严格递增 |
-   | domain、deviceToken | 可选，按授权来源提供 |
-
-5. 本人确认后启用定时。
-
-   ```sh
-   node scripts/build-config.mjs enabled
-   npx wrangler deploy --config .generated.wrangler.json
-   ```
-
-   北京时间每天 09:17、21:17 触发。按上海日期去重，遇到结果不明的提交不会当天盲目重试。核对 Cron 事件和 Worker 日志，确认 initialized 与 success 或 already_checked_in。积分查询失败不等于签到失败。完成初始化后删除临时 INITIAL_SESSION。
-
-## 运维与退出
-
-- **存储边界**　运行会话和任务状态保存在你自己账号下的 Durable Object。删除引导 Secret 不会删除已保存的状态。勿给不受信任的人授予部署或存储权限。
-- **重新授权**　同一账号设置更高 revision 的 REAUTH_SESSION，确认 reauthorized 后删除临时 Secret。不要跨账号复用实例。刷新结果不明时先核实授权，不重放旧令牌。
-- **暂停**　重复第 3 步，确认 Cron 清空。卸载前核实在途任务结束，在上游撤销授权，并按 Cloudflare 的资源管理流程处理残留状态。不要仅删除仓库。
-- **升级**　固定已审查版本，先在隔离环境测试，再更新自己的 Worker。不要让公共分支推送自动部署到个人账号。
-
-[Cloudflare 定时任务](https://developers.cloudflare.com/workers/configuration/cron-triggers/) · [Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [MIT 许可与上游署名](LICENSE)
+[变更记录](CHANGELOG.md) · [许可与上游署名](LICENSE)

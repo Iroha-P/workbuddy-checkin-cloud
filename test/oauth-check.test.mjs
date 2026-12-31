@@ -46,3 +46,53 @@ test('oauth errors never echo provider details',async t=>{
   assert.equal(r.status,502);
   assert.doesNotMatch(await r.text(),/sensitive-example/);
 });
+
+test('reject unexpected grant scope, token type or empty grant',async t=>{
+  for (const change of [{scope:'other'}, {token_type:'other'}, {access_token:'   '}]) {
+    const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({
+      access_token:'synthetic',scope:'user.profile.readable',token_type:'Bearer',...change
+    }));
+    const {cookie,path}=await begin();
+    const response=await call(path,cookie);
+    assert.equal(response.status,502);
+    assert.match(response.headers.get('set-cookie'),/Max-Age=0/);
+    mock.mock.restore();
+  }
+});
+
+test('landing page offers a local login link without disclosing config', async () => {
+  const r = await call('/');
+  assert.match(r.headers.get('content-type'), /text\/html/);
+  const html = await r.text();
+  assert.match(html, /href="\/login"/);
+  assert.match(html, /不会启用签到/);
+  assert.doesNotMatch(html, /demo|fake-only|<script/);
+  assert.equal((await app.fetch(new Request(host), {...env, WB_CLIENT_SECRET:' '})).status,503);
+});
+
+test('cancellation, conflicting responses and stale tabs never exchange codes', async t => {
+  const fn=t.mock.method(globalThis,'fetch',async()=>{throw Error()});
+  const {cookie,path}=await begin();
+  const second=await begin();
+  const cancelled=path.replace('code=fake-code','error=access_denied&error_description=private-example');
+  for(const [url,c,expected] of [
+    [cancelled,cookie,/已取消授权/], [path,second.cookie,/验证已失效/],
+    [path+'&error=access_denied',cookie,/回调无效/], [path.replace('fake-code','%20'),cookie,/回调无效/]
+  ]) {
+    const r=await call(url,c);
+    assert.equal(r.status,400);
+    const html=await r.text();
+    assert.match(html,expected);
+    assert.doesNotMatch(html,/private-example|fake-code/);
+    assert.equal(r.headers.get('referrer-policy'),'no-referrer');
+  }
+  assert.equal(fn.mock.callCount(),0);
+});
+
+test('old callback preserves the new browser state', async () => {
+  const old=await begin();
+  const current=await begin();
+  const r=await call(old.path,current.cookie);
+  assert.equal(r.status,400);
+  assert.equal(r.headers.has('set-cookie'),false);
+});

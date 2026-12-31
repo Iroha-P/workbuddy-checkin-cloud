@@ -172,3 +172,18 @@ test("balance failure preserves a confirmed check-in", async t => {
   assert.equal(calls, 2);
 });
 
+
+for (const [status, msg, error] of [
+  [401, "Session already expired", "reauthorization_required"],
+  [403, "今天已签到", "permission_denied"],
+  [400, "未确认是否已签到", "upstream_http_400"],
+  [200, "already expired", "upstream_business_error"],
+]) {
+  test("reject misleading check-in result " + status, async t => {
+    const state = makeState();
+    const object = new WorkBuddyCheckin(state, { INITIAL_SESSION: sessionSecret });
+    t.mock.method(globalThis, "fetch", async () => Response.json({code:10001, msg}, {status}));
+    await assert.rejects(object.run(), {message:error});
+    assert.equal((await state.storage.get("last_run")).status, "rejected");
+  });
+}
